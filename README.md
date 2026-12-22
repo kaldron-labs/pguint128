@@ -57,6 +57,17 @@ SELECT * FROM foo WHERE a > 4;
 SELECT avg(a) FROM foo;
 ```
 
+Mixed signed and unsigned comparisons work directly, including in B-tree
+index scans. PostgreSQL requires a common type for `LEAST` and `GREATEST`.
+The extension types retain PostgreSQL's user-defined type category, so
+when mixing them with built-in integers, cast both arguments to `numeric`
+to preserve the full range of either type, including 128-bit values.
+
+```sql
+SELECT LEAST((-1)::bigint::numeric, '1'::uint8::numeric),     -- -1
+       GREATEST((-1)::bigint::numeric, '1'::uint8::numeric);  -- 1
+```
+
 The types come with a sizable set of operators and functions, index
 support, etc.  If there is anything you can't find, let me know.
 

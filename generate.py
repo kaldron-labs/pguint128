@@ -195,7 +195,25 @@ def write_sql_function(f, funcname, argtypes, rettype, sql_funcname=None, strict
             f" IMMUTABLE{' STRICT' if strict else ''} LANGUAGE C AS '$libdir/uint', '{funcname}';\n\n")
 
 
+def comparison_expression(lefttype, righttype, op=None):
+    if type_unsigned(lefttype) == type_unsigned(righttype):
+        if op:
+            return f"arg1 {c_operator(op)} arg2"
+        return "(arg1 > arg2) - (arg1 < arg2)"
+
+    if type_signed(lefttype):
+        cmp = "compare_signed_unsigned(arg1, arg2)"
+    else:
+        cmp = "-compare_signed_unsigned(arg2, arg1)"
+    return f"{cmp} {c_operator(op)} 0" if op else cmp
+
+
 def write_op_c_function(f, funcname, lefttype, righttype, op, rettype, c_check='', intermediate_type=None):
+    if op in comparison_ops:
+        body = f"result = {comparison_expression(lefttype, righttype, op)};"
+        write_c_function(f, funcname, [lefttype, righttype], rettype, body)
+        return
+
     body = ""
     if intermediate_type:
         body += f"{c_types[intermediate_type]} intermediate;\n\n"
@@ -270,7 +288,7 @@ def write_sql_operator(f, funcname, lefttype, righttype, op, rettype):
 def write_cmp_c_function(f, lefttype, righttype):
     funcname = 'bt' + coalesce(lefttype, '') + coalesce(righttype, '') + 'cmp'
     write_c_function(f, funcname, [lefttype, righttype], 'int4',
-                     "result = (arg1 > arg2) - (arg1 < arg2);")
+                     f"result = {comparison_expression(lefttype, righttype)};")
 
 
 def write_cmp_sql_function(f, lefttype, righttype):
@@ -489,6 +507,15 @@ def main(pgversion):
 #include "uint.h"
 
 #include <utils/sortsupport.h>
+
+/* Check the sign before converting either operand to a common unsigned type. */
+static inline int
+compare_signed_unsigned(__int128_t s, __uint128_t u)
+{
+\tif (s < 0)
+\t\treturn -1;
+\treturn ((__uint128_t) s > u) - ((__uint128_t) s < u);
+}
 
 """)
 
